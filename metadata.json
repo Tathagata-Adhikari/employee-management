@@ -1,0 +1,6 @@
+{
+  "name": "Meridian EMS",
+  "description": "Local-first Employee Management System with JSON storage, attendance tracking, role-based access control, analytics, reports, and backups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

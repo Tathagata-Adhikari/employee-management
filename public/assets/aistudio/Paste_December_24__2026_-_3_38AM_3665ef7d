@@ -1,0 +1,898 @@
+# MASTER PROMPT: LOCAL PYTHON + JSON EMPLOYEE MANAGEMENT SYSTEM
+
+Act as a senior Python software architect, full-stack developer, UI/UX designer, application-security engineer, and data-storage engineer.
+
+Build a complete, modern, production-minded Employee Management System (EMS) with two separate interfaces:
+
+- Employee Dashboard
+- Admin Dashboard
+
+The application must run on **one local server machine using Python**. Employees and administrators must access it through a web browser over the server's local network (LAN), or from the server itself. The application must not depend on cloud services, hosted databases, Supabase, Firebase, external authentication providers, or internet connectivity for normal operation.
+
+The **entire application database must be stored as JSON files on the server machine's local disk only**. Employee records, attendance, roles, permissions, audit logs, settings, notifications, leave requests, and all other application data must remain on that machine. Uploaded profile pictures and certificates must also be stored in local server directories. Do not send application data or uploaded files to third-party services.
+
+This must be a genuinely functional application, not a static UI prototype. Every button, form, dashboard metric, attendance action, report, and administrative feature must work and persist its changes.
+
+---
+
+## 1. REQUIRED TECHNOLOGY AND ARCHITECTURE
+
+Use this architecture. Do not substitute a cloud or database-server solution.
+
+### Backend
+
+- Python 3.12 or later.
+- FastAPI for HTTP routes and API endpoints.
+- Uvicorn as the ASGI application server.
+- Pydantic for request, response, and data validation.
+- Jinja2 templates if server-rendered pages are useful; otherwise serve a clean static frontend from FastAPI.
+- Python standard-library modules where practical.
+- Argon2id password hashing through a maintained Python package such as `argon2-cffi`.
+- Secure server-side session management. Use signed, random session identifiers stored server-side; do not put passwords or sensitive user data in browser storage.
+
+### Frontend
+
+Use a browser-based frontend that is served by the Python application:
+
+- HTML5.
+- CSS3.
+- Vanilla JavaScript (ES modules).
+- Tailwind CSS may be compiled locally during development, but the deployed application must not require a CDN.
+- Chart.js for charts, bundled and served locally.
+- Lucide icons, bundled and served locally.
+- CSS transitions and Web Animations API for smooth interactions.
+
+Do not use Next.js, React, TypeScript, Node.js as the production backend, Prisma, PostgreSQL, MySQL, SQLite, Supabase, Firebase, or any other database. Do not require Node.js to run the deployed application. A Node-based build step may only be used optionally during development; the final built frontend must run from the Python server without Node.js.
+
+### JSON-only database
+
+Create a dedicated JSON persistence layer in Python. Store the database in a configurable local directory, with a default such as:
+
+`./data/`
+
+Use separate, clearly structured JSON files, for example:
+
+- `users.json`
+- `employee_profiles.json`
+- `departments.json`
+- `roles.json`
+- `permissions.json`
+- `role_permissions.json`
+- `attendance.json`
+- `attendance_sessions.json`
+- `attendance_audit_logs.json`
+- `achievements.json`
+- `employee_achievements.json`
+- `notifications.json`
+- `activity_logs.json`
+- `leave_requests.json`
+- `announcements.json`
+- `company_settings.json`
+- `password_reset_tokens.json` (only if needed; store token hashes and expiry, never raw reset tokens)
+- `schema_version.json`
+
+You may organize these files into subdirectories, but all persistent application data must remain within the configured local data directory on the server.
+
+Each JSON file must have a documented schema, stable record identifiers, timestamps, and a predictable structure. Use UUIDs or another collision-resistant identifier for records. Represent dates and timestamps in ISO 8601 format, including timezone offsets where applicable. Store monetary or decimal values in a safe, documented representation if any are introduced.
+
+### Mandatory JSON storage reliability
+
+JSON files do not provide relational transactions or concurrent-write protection. Implement safeguards rather than treating ordinary file writes as sufficient:
+
+1. Create a single, reusable JSON repository/data-access layer. Application routes and business logic must never read or write JSON files directly.
+2. Use process-safe file locking for every read-modify-write operation. If multiple Uvicorn workers or multiple server processes are supported, use an operating-system-level lock that works across processes, not only an in-process Python mutex.
+3. Write changes atomically: write the complete new document to a temporary file in the same directory, flush and `fsync` it, then replace the original file using an atomic rename/replace operation.
+4. Prevent lost updates. Lock the relevant file for the complete read-modify-write sequence.
+5. Validate the JSON structure and record schema before committing changes. Reject malformed or invalid updates.
+6. Keep a schema version and implement explicit, tested migration routines for JSON schema changes. Never silently discard unknown or existing user data during migration.
+7. Use safe file permissions so only the application service account and authorized server administrators can access the data directory.
+8. Create automatic, timestamped local backups before risky migrations and on a configurable schedule. Retain a configurable number of backups.
+9. Provide an administrator-only backup and restore facility. Validate a backup before restoring it, create a pre-restore backup, and never overwrite data without confirmation.
+10. On startup, check that required files exist and have valid JSON structures. Initialize missing files safely with empty, schema-valid structures. Do not silently replace corrupted files with empty files.
+11. If corruption is detected, stop writes to the affected data, preserve the corrupt file for recovery, log a clear error, and show administrators a safe diagnostic message.
+12. Use pagination and efficient filtering in the repository layer so large JSON files do not cause unnecessary frontend payloads.
+13. Avoid loading and rewriting unrelated JSON files for a single operation.
+14. Add tests for concurrent requests, interrupted writes, malformed JSON, backup restoration, and schema migration.
+
+Use one Uvicorn worker by default unless the chosen cross-process locking and consistency strategy has been tested for multi-worker operation. Document this limitation clearly. Do not claim that JSON storage provides the transaction guarantees or scalability of a relational database.
+
+For operations that update multiple JSON files, implement a recoverable transaction mechanism. At minimum, use a write-ahead journal or transaction manifest recording the intended changes, commit state, and recovery behavior. On startup, detect and safely recover or roll back incomplete operations. Do not leave partially updated records across files.
+
+If the expected organization size or write volume exceeds what this JSON architecture can safely support, document the practical limitations. Do not silently switch to a different database.
+
+---
+
+## 2. LOCAL SERVER OPERATION AND NETWORK ACCESS
+
+The application must run as a service on the local server machine.
+
+Requirements:
+
+- Provide a clear startup command, such as `python run.py`.
+- Bind to a configurable host and port. Use `0.0.0.0` for LAN access when explicitly configured; do not assume localhost is sufficient for other devices.
+- Allow employees to open the application from their computers and phones using the server's LAN IP address and configured port.
+- Include a configurable application base URL and trusted-host configuration.
+- Provide a health-check endpoint for server monitoring.
+- Support graceful shutdown and ensure pending writes are completed safely.
+- Create Windows startup/service instructions and, where practical, Linux systemd instructions.
+- Run under a dedicated, non-administrator operating-system account.
+- Keep the JSON data directory and uploaded files outside public static directories.
+- Serve only approved frontend assets publicly. Never expose the data directory, configuration files, backups, logs, secrets, or source files through static file routes.
+- Do not require a public domain, public IP address, cloud hosting, or internet access for normal LAN operation.
+- Do not expose the application directly to the public internet by default.
+- Document firewall rules needed for LAN access.
+- Include a clear procedure for changing the server IP/port and for accessing the application from another device on the same network.
+
+Use environment variables or a protected local configuration file for secrets and deployment settings. Provide a `.env.example`, but never commit real secrets. Generate a strong secret key during initial setup and store it in a server-only configuration location with restrictive permissions.
+
+---
+
+## 3. DESIGN SYSTEM AND VISUAL DIRECTION
+
+Use an Apple macOS-inspired dark theme with restrained neumorphism and glassmorphism.
+
+The application should feel like a premium desktop productivity application.
+
+Design characteristics:
+
+- Deep charcoal and almost-black backgrounds.
+- Soft raised and inset surfaces.
+- Subtle glassmorphism on floating panels.
+- Smooth gradients and ambient lighting.
+- Rounded corners (16px–24px).
+- Minimalist Apple-inspired typography.
+- Inter or a locally available system font stack.
+- Subtle borders and soft shadows.
+- Elegant micro-interactions and smooth animations.
+- Minimal, clean, premium interface.
+- Lucide icons.
+- Consistent spacing and visual hierarchy.
+
+Suggested palette:
+
+- Main background: `#0B0D12`
+- Secondary background: `#12151D`
+- Card background: `#181C26`
+- Primary accent: `#8B9CFB`
+- Secondary accent: `#A78BFA`
+- Success: `#4ADE80`
+- Warning: `#FBBF24`
+- Danger: `#FB7185`
+- Main text: `#F5F5F7`
+- Secondary text: `#9298A5`
+
+Avoid excessive gradients, bright colors, and cluttered layouts. Ensure responsive desktop, tablet, and mobile layouts. Include accessible focus states, keyboard navigation, readable contrast, and reduced-motion support.
+
+---
+
+## 4. AUTHENTICATION AND AUTHORIZATION
+
+Create two user types:
+
+- Employee
+- Administrator
+
+Features:
+
+- Login using email and password.
+- Secure logout.
+- Argon2id password hashing with a unique salt.
+- Forgot-password and password-reset workflows that work locally. Do not imply that email delivery exists unless a local SMTP server has been configured. Provide an administrator-assisted reset option for offline installations.
+- Server-side session management.
+- Role-based access control (RBAC).
+- Protected dashboard routes and API endpoints.
+- Employee accounts created by administrators.
+- Administrator-controlled account activation/deactivation.
+- Session expiry and configurable idle timeout.
+- Session invalidation after password changes, account deactivation, or role changes.
+- CSRF protection for state-changing browser requests.
+- Rate limiting for login and sensitive endpoints.
+- Generic login errors that do not reveal whether an email address exists.
+- Secure cookie settings: HttpOnly, SameSite, and Secure when HTTPS is enabled.
+- Never store passwords, session secrets, or reset tokens in localStorage or sessionStorage.
+
+After login:
+
+- Employees → Employee Dashboard.
+- Administrators → Admin Dashboard.
+
+Employees must never access administrative routes or modify restricted information. Enforce permissions on the Python server for every protected operation. Frontend hiding is not a security control.
+
+Create the initial administrator through a first-run setup command or guided setup that is accessible only while no administrator exists. Never hardcode a default production password. Require the administrator to set a strong password during setup.
+
+---
+
+## 5. EMPLOYEE DASHBOARD
+
+Create a personalized dashboard for every employee.
+
+### A. Dashboard overview
+
+Display:
+
+- Welcome message with employee name.
+- Profile picture.
+- Employee ID.
+- Designation.
+- Department.
+- Current date.
+- Account status.
+- Attendance status for today.
+- Total working days.
+- Monthly attendance percentage.
+- Total achievements.
+- Recent activities.
+
+All metrics must be calculated from actual JSON records and configured company rules. Do not hardcode dashboard figures.
+
+### B. Employee profile
+
+Personal information:
+
+- Full name.
+- Profile picture.
+- Date of birth.
+- Gender.
+- Optional blood group.
+- Phone number.
+- Email address.
+- Residential address.
+- City.
+- State.
+- Country.
+- Emergency contact.
+
+Professional information:
+
+- Employee ID.
+- Designation.
+- Department.
+- Assigned role.
+- Date of joining.
+- Employment type.
+- Reporting manager.
+- Work location.
+- Employee status.
+
+Personal introduction:
+
+- Short biography.
+- Skills.
+- Interests.
+- Professional experience.
+- Achievements.
+
+Employees may edit permitted personal information. Official employment information must remain administrator-controlled. Validate all fields on the server.
+
+### C. Attendance and login/logout
+
+Implement an attendance system that distinguishes authentication activity from verified working time.
+
+When an employee logs in:
+
+- Record the authentication login timestamp.
+- Create or update the attendance record for the configured working day according to company rules.
+- Mark attendance as Present only when the configured attendance policy permits it.
+- Record employee ID, timestamp, and session identifier.
+- Prevent duplicate attendance records for the same employee and workday.
+
+When an employee logs out:
+
+- Record the authentication logout timestamp.
+- Close the associated attendance session.
+- Calculate the session duration using the configured rules.
+- Update attendance totals without treating unrelated browser time as verified work.
+
+Attendance dashboard:
+
+- Today's attendance status.
+- First login time.
+- Last logout time.
+- Total recorded working duration.
+- Monthly attendance percentage.
+- Present days.
+- Absent days.
+- Late arrivals.
+- Half days.
+- Leave days.
+
+Attendance history:
+
+- Calendar view.
+- Monthly table view.
+- Detailed daily records.
+
+Rules:
+
+- Prevent duplicate attendance entries for the same employee and workday.
+- Handle multiple login sessions correctly.
+- If a browser closes or a device disconnects without logout, do not automatically mark the session as a completed working day.
+- Flag incomplete sessions for administrator review.
+- Provide an administrator-controlled attendance correction mechanism.
+- Preserve original and modified attendance values in audit history.
+- Use the configured company timezone for attendance calculations.
+- Distinguish authentication login/logout from verified working hours.
+- Handle overnight shifts and daylight-saving changes where relevant to the configured timezone.
+- Make attendance calculations deterministic and testable.
+- Do not count leave days, weekly holidays, or non-working days as absences unless company policy explicitly requires it.
+
+### D. Achievements and recognition
+
+Employees can view:
+
+- Achievement title.
+- Description.
+- Achievement category.
+- Award date.
+- Awarded by.
+- Certificate or attachment.
+- Recognition badges.
+
+Administrators can assign achievements. Display achievements using attractive cards and badges.
+
+### E. Employee activity and notifications
+
+Create an activity timeline containing:
+
+- Login activity.
+- Logout activity.
+- Attendance changes.
+- New achievements.
+- Role changes.
+- Profile updates.
+- Administrative announcements.
+
+Include an in-app notification center with read/unread status and timestamps.
+
+---
+
+## 6. ADMIN DASHBOARD
+
+Create a complete administrative dashboard.
+
+### A. Admin overview
+
+Display live, server-calculated organizational statistics:
+
+- Total employees.
+- Active employees.
+- Inactive employees.
+- Employees present today.
+- Employees absent today.
+- Employees currently logged in.
+- Late arrivals.
+- Employees on leave.
+- Average attendance percentage.
+
+Include:
+
+- Attendance overview charts.
+- Department-wise employee distribution.
+- Monthly attendance trends.
+- Recent employee activities.
+- Recently added employees.
+
+Use Chart.js with real data returned by the Python API. Charts must update when filters or date ranges change. Include empty and error states.
+
+### B. Employee management
+
+Create a complete employee directory.
+
+Features:
+
+- Add employee.
+- Edit employee information.
+- Delete or deactivate employee accounts, with safe confirmation and audit history.
+- Search employees.
+- Filter by department.
+- Filter by designation.
+- Filter by employment status.
+- Sort employee records.
+- View detailed employee profiles.
+- Upload and update profile pictures.
+- Assign unique employee IDs.
+- Paginate results.
+
+Each employee must have a dedicated profile management page.
+
+Prefer deactivation or soft deletion for records that are referenced by attendance or audit history. Do not destroy historical records when an employee leaves.
+
+### C. Attendance management
+
+Administrators can:
+
+- View attendance for all employees.
+- Search by employee name or ID.
+- Filter by date.
+- Filter by month.
+- Filter by department.
+- Filter by attendance status.
+- View login timestamps.
+- View logout timestamps.
+- View total working hours.
+- Identify late arrivals.
+- Identify missing logout records.
+- View employee attendance history.
+
+Attendance editing:
+
+- Mark Present.
+- Mark Absent.
+- Mark Half-day.
+- Mark Late.
+- Correct login timestamps.
+- Correct logout timestamps.
+- Edit working hours.
+- Add attendance remarks.
+- Approve attendance corrections.
+
+Every modification must create an audit record containing:
+
+- Administrator ID.
+- Employee ID.
+- Previous value.
+- Updated value.
+- Reason for modification.
+- Date and time of modification.
+
+Never silently overwrite historical attendance data.
+
+### D. Role and designation management
+
+Allow administrators to:
+
+- Create custom roles.
+- Assign roles to employees.
+- Change employee designations.
+- Assign departments.
+- Assign reporting managers.
+- Define permissions.
+- Manage employment status.
+
+Implement server-enforced RBAC with a permission catalogue. Validate permission changes and prevent an administrator from accidentally removing the last active super-administrator.
+
+### E. Achievement management
+
+Administrators can:
+
+- Create achievements.
+- Assign achievements to employees.
+- Edit achievement descriptions.
+- Add categories.
+- Upload certificates.
+- Set achievement dates.
+- Remove incorrect achievements using auditable soft deletion.
+- View achievement history.
+
+### F. Department management
+
+Administrators can:
+
+- Create departments.
+- Edit department details.
+- Assign department heads.
+- Move employees between departments.
+- View department-wise employee statistics.
+
+Prevent deletion of departments that still have employees unless those employees are reassigned first.
+
+### G. Reports and analytics
+
+Create:
+
+- Daily attendance report.
+- Weekly attendance report.
+- Monthly attendance report.
+- Individual employee attendance report.
+- Department-wise attendance report.
+- Late arrival report.
+- Absence report.
+- Working hours report.
+- Achievement report.
+
+Allow export to:
+
+- CSV.
+- Excel (`.xlsx`).
+- PDF.
+
+Generate exports on the server from authorized, filtered data. Validate requested date ranges and permissions. Store temporary exports in a non-public temporary directory and delete them after a configurable period.
+
+---
+
+## 7. JSON DATA MODEL AND FILE STRUCTURE
+
+Use JSON files as the only persistent database. Do not introduce SQLite, PostgreSQL, MySQL, MongoDB, Redis, or another database.
+
+Suggested project layout:
+
+```text
+employee-management-system/
+├── app/
+│   ├── main.py
+│   ├── config.py
+│   ├── dependencies.py
+│   ├── api/
+│   │   ├── auth.py
+│   │   ├── employees.py
+│   │   ├── attendance.py
+│   │   ├── departments.py
+│   │   ├── roles.py
+│   │   ├── achievements.py
+│   │   ├── notifications.py
+│   │   ├── leave.py
+│   │   ├── reports.py
+│   │   ├── settings.py
+│   │   └── backups.py
+│   ├── core/
+│   │   ├── security.py
+│   │   ├── sessions.py
+│   │   ├── permissions.py
+│   │   ├── validation.py
+│   │   └── audit.py
+│   ├── services/
+│   │   ├── attendance_service.py
+│   │   ├── employee_service.py
+│   │   ├── report_service.py
+│   │   └── backup_service.py
+│   ├── storage/
+│   │   ├── json_repository.py
+│   │   ├── file_lock.py
+│   │   ├── transaction_manager.py
+│   │   ├── migrations.py
+│   │   └── schemas/
+│   ├── templates/
+│   └── static/
+│       ├── css/
+│       ├── js/
+│       ├── vendor/
+│       └── images/
+├── data/
+│   ├── users.json
+│   ├── employee_profiles.json
+│   ├── departments.json
+│   ├── roles.json
+│   ├── permissions.json
+│   ├── role_permissions.json
+│   ├── attendance.json
+│   ├── attendance_sessions.json
+│   ├── attendance_audit_logs.json
+│   ├── achievements.json
+│   ├── employee_achievements.json
+│   ├── notifications.json
+│   ├── activity_logs.json
+│   ├── leave_requests.json
+│   ├── announcements.json
+│   ├── company_settings.json
+│   └── schema_version.json
+├── uploads/
+│   ├── profile_photos/
+│   └── certificates/
+├── backups/
+├── logs/
+├── tests/
+├── scripts/
+├── .env.example
+├── .gitignore
+├── requirements.txt
+├── run.py
+├── setup_admin.py
+└── README.md
+```
+
+This is a suggested structure; improve it where justified while keeping clear separation of concerns.
+
+### Data integrity requirements
+
+- Define a Pydantic model for each record type.
+- Use stable unique IDs and explicit references between records.
+- Validate references before creating or modifying records.
+- Enforce uniqueness for email addresses, employee IDs, role names where appropriate, and other unique fields.
+- Use consistent `created_at`, `updated_at`, and `deleted_at` fields where relevant.
+- Use UTC for stored timestamps and convert to the configured company timezone for display and attendance calculations.
+- Preserve audit history.
+- Do not store derived dashboard totals as the source of truth; calculate them from underlying records or maintain them only with a tested consistency strategy.
+- Avoid duplicating personal data unnecessarily.
+- Document how each JSON file relates to the others.
+
+All JSON writes must pass through the repository and transaction layers described above.
+
+---
+
+## 8. LOCAL FILE UPLOADS AND DOCUMENT STORAGE
+
+Store uploaded files on the server machine only.
+
+Requirements:
+
+- Profile pictures stored under `uploads/profile_photos/`.
+- Certificates stored under `uploads/certificates/`.
+- Use generated filenames rather than trusting user-supplied filenames.
+- Validate file extension, MIME type, file signature where practical, and maximum file size.
+- Reject executable files and unexpected file types.
+- Prevent path traversal and directory traversal.
+- Do not expose the uploads directory as a browsable directory.
+- Serve a file only after checking the requesting user's authorization.
+- Store relative file identifiers/paths in JSON records, never arbitrary filesystem paths supplied by a client.
+- Provide safe replacement and deletion behavior.
+- Back up uploaded files consistently with their related JSON records.
+- Do not upload files to cloud storage or external services.
+
+---
+
+## 9. USER INTERFACE STRUCTURE
+
+### Employee sidebar
+
+- Overview
+- My Profile
+- Attendance
+- Achievements
+- Activity History
+- Notifications
+- Settings
+- Logout
+
+### Admin sidebar
+
+- Overview
+- Employees
+- Attendance Management
+- Departments
+- Roles & Permissions
+- Achievements
+- Leave Management
+- Reports & Analytics
+- Activity Logs
+- Announcements
+- Backup & Restore
+- Settings
+- Logout
+
+Use a collapsible sidebar with animated transitions.
+
+Top navigation:
+
+- Search.
+- Notification icon.
+- Profile picture.
+- User information.
+- Theme settings.
+
+Use clear loading states, skeletons where appropriate, empty states, error messages, success notifications, and confirmation dialogs. All controls must have a real corresponding action.
+
+---
+
+## 10. SECURITY AND PRIVACY
+
+Implement:
+
+- Argon2id password hashing.
+- Server-side authorization on every protected route and API endpoint.
+- Secure session cookies.
+- CSRF protection.
+- Input validation and output encoding.
+- Rate limiting for authentication and sensitive operations.
+- Secure session expiry and invalidation.
+- File upload validation.
+- Audit logging.
+- Data access restrictions.
+- Secure secret management.
+- Safe error handling that does not expose stack traces or secrets to users.
+- Restrictive filesystem permissions.
+- Backup protection.
+- Trusted-host validation.
+- Optional HTTPS support for LAN deployments using a locally managed certificate.
+
+Employees may access only their own private records and permitted shared company information. Administrators may perform only actions allowed by their assigned permissions.
+
+Never rely solely on frontend checks for security. Never store plaintext passwords. Never expose JSON files, backups, logs, environment files, or private uploads through public static routes.
+
+Because the application is intended for a local network, document that LAN access is not automatically encrypted. Recommend enabling HTTPS when credentials or personal information travel across networks that are not fully trusted.
+
+---
+
+## 11. ADDITIONAL FEATURES
+
+Implement where practical:
+
+- Company-wide announcements.
+- Leave request submission.
+- Leave approval and rejection.
+- Employee birthday reminders.
+- Employee joining anniversary reminders.
+- Custom company working hours.
+- Weekly holidays.
+- Configurable late-arrival thresholds.
+- Configurable half-day rules.
+- Configurable attendance policies.
+- Employee search.
+- Bulk employee import from CSV.
+- Bulk attendance export.
+- Local automated backups.
+- Backup restore with validation.
+- Company timezone configuration.
+- Company profile and branding settings.
+
+For reminders and scheduled jobs, use a Python scheduler or a controlled background task mechanism. Ensure jobs cannot run twice accidentally and that job state is recoverable after a restart. Do not require a cloud scheduler.
+
+---
+
+## 12. FUNCTIONAL REQUIREMENTS AND TESTING
+
+The application must be genuinely functional.
+
+Do not:
+
+- Use fake dashboard statistics.
+- Hardcode employee records as production data.
+- Create non-functional buttons.
+- Use placeholder charts as final functionality.
+- Store sensitive authentication information in browser local storage.
+- Allow employees to modify administrator-controlled records.
+- Write JSON directly from API route handlers.
+- Use unsafe non-atomic writes.
+- Ignore concurrent updates.
+- silently replace corrupt JSON files.
+- Store application data in cloud services.
+- Require internet access for normal operation.
+- Expose the data or backup directories to the browser.
+
+Do:
+
+- Connect every module to the JSON repository.
+- Implement complete CRUD operations.
+- Use real server-side data.
+- Add loading states.
+- Add error handling.
+- Add success notifications.
+- Add empty states.
+- Add confirmation dialogs for destructive actions.
+- Validate all forms on both client and server.
+- Ensure responsive layouts.
+- Implement server-side authorization.
+- Maintain audit logs for sensitive changes.
+- Test all employee and administrator workflows.
+- Test simultaneous requests and concurrent writes.
+- Test interrupted writes and recovery.
+- Test backup and restore.
+- Test invalid and malicious inputs.
+- Test that one employee cannot access another employee's private data.
+- Test that an employee cannot call administrator APIs directly.
+- Test that the application works after a full server restart.
+
+Provide automated tests using `pytest` and FastAPI's test client. Include tests for authentication, permissions, employee CRUD, attendance calculations, audit history, JSON persistence, locking, transaction recovery, backups, and exports.
+
+---
+
+## 13. PERFORMANCE AND OPERATIONAL LIMITATIONS
+
+The JSON storage design is intended for a small-to-medium internal deployment with modest concurrent write volume.
+
+Implement:
+
+- Pagination.
+- Filtering and sorting in the repository/service layer.
+- Avoidance of unnecessary full-file rewrites.
+- Efficient in-memory indexes where useful, with JSON files remaining the persistent source of truth.
+- Controlled caching only where cache invalidation is reliable.
+- Logging and log rotation.
+- Health checks.
+- Backup monitoring.
+- Clear disk-space error handling.
+
+Do not claim that JSON files provide database-level transaction guarantees or unlimited scalability. Document expected limitations, safe deployment assumptions, backup frequency, and a practical strategy for monitoring file growth. Do not automatically migrate to another database.
+
+---
+
+## 14. INSTALLATION AND FIRST-RUN EXPERIENCE
+
+The project must be straightforward to install on a local Windows or Linux server.
+
+Provide:
+
+- `requirements.txt` with pinned or bounded compatible dependencies.
+- `run.py` as the clear application entry point.
+- A first-run setup process.
+- A command to create the initial administrator securely.
+- Automatic creation of required data and upload directories.
+- Safe initialization of missing JSON files.
+- A `.env.example`.
+- A `.gitignore` that excludes secrets, live data, uploads, logs, and backups.
+- Clear instructions for configuring the server IP, port, timezone, secret key, and data directory.
+- Instructions for installing dependencies in a Python virtual environment.
+- Instructions for starting and stopping the server.
+- Windows startup/service guidance.
+- Linux systemd service guidance.
+- LAN firewall guidance.
+- Backup and restore instructions.
+- Troubleshooting instructions.
+
+Example installation flow:
+
+```bash
+python -m venv .venv
+# Activate the virtual environment using the command for the operating system.
+pip install -r requirements.txt
+python setup_admin.py
+python run.py
+```
+
+The README must explain how to access the application from the server itself and from another device on the same LAN. Clearly identify the actual configured URL rather than assuming a fixed IP address.
+
+The deployed application must serve its frontend assets locally. Do not depend on public CDNs for core functionality.
+
+---
+
+## 15. DEVELOPMENT AND DELIVERY SEQUENCE
+
+Build the complete system in this sequence:
+
+1. Establish the Python project architecture.
+2. Implement configuration and local directory management.
+3. Build the JSON repository, locking, atomic writes, transaction journal, validation, and migrations.
+4. Implement backup and restore.
+5. Implement authentication and authorization.
+6. Create the shared design system and responsive frontend shell.
+7. Build the Employee Dashboard.
+8. Build the Admin Dashboard.
+9. Implement attendance automation and correction workflows.
+10. Implement employee, department, role, and permission management.
+11. Implement achievements, notifications, announcements, and leave management.
+12. Implement reports and CSV/Excel/PDF exports.
+13. Integrate all modules with the JSON repository.
+14. Add file uploads and local file authorization.
+15. Test all user flows, permissions, concurrent writes, and recovery behavior.
+16. Optimize performance and responsiveness.
+17. Document installation, LAN access, backups, restore, and maintenance.
+
+Do not skip the storage reliability layer and do not build the entire UI using mock data before implementing the persistence architecture.
+
+---
+
+## 16. FINAL DELIVERABLES
+
+Provide:
+
+- Complete source code.
+- Fully functional Employee Dashboard.
+- Fully functional Admin Dashboard.
+- Python FastAPI backend.
+- Browser-based frontend served by Python.
+- JSON data files and documented schemas.
+- JSON schema validation and migrations.
+- File-locking and atomic-write implementation.
+- Multi-file transaction/recovery mechanism.
+- Local upload and document storage.
+- Authentication and role-based authorization.
+- Automated local backups and restore.
+- Automated tests.
+- `.env.example`.
+- `requirements.txt`.
+- Installation instructions.
+- First administrator setup instructions.
+- Windows and Linux local-server run instructions.
+- LAN access and firewall instructions.
+- Backup and restore documentation.
+- Troubleshooting and maintenance guide.
+
+The final system must start on the local server using Python and persist all application data as JSON files on that same machine. No cloud database, hosted storage, or external SaaS service may be required.
+
+---
+
+## 17. NON-NEGOTIABLE FINAL INSTRUCTIONS
+
+1. Preserve the complete feature scope described in this prompt. Do not omit employee management, attendance, audit logs, roles, permissions, achievements, departments, leave, reports, notifications, or settings.
+2. Use Python for the application backend and JSON files for persistent application data.
+3. Keep all application data and uploaded files on the local server machine.
+4. Do not use PostgreSQL, SQLite, Prisma, Supabase, Firebase, or another database.
+5. Do not require Node.js to run the deployed application.
+6. Do not use cloud APIs or third-party services for core application functionality.
+7. Make every visible control functional.
+8. Enforce all security rules on the server.
+9. Protect JSON storage against concurrent writes, partial writes, corruption, and interrupted multi-file operations.
+10. Do not claim production readiness until the tests pass and the installation has been verified on the target operating system.
+11. If a requested feature cannot be implemented safely with this architecture, explain the limitation and provide the safest local alternative rather than silently creating a fake feature.
+12. Deliver the complete working project, not merely a plan, mockup, partial code sample, or collection of disconnected files.
+
+The finished application should look and feel like a premium native Apple macOS productivity application while remaining a practical, secure, locally hosted Python web application.
