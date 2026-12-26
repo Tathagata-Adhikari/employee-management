@@ -22,6 +22,7 @@ import {
   PanelLeftOpen,
   Menu,
   X,
+  MessageCircle,
 } from 'lucide-react';
 import type { CompanyInfo, NotificationItem, SessionUser } from '../types';
 import { formatRelativeTime } from '../types';
@@ -47,6 +48,7 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
   { id: 'announcements', label: 'Announcements', icon: Megaphone },
   { id: 'backups', label: 'Backup & Restore', icon: DatabaseBackup },
   { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'chat', label: 'Chat', icon: MessageCircle },
 ];
 
 export const EMPLOYEE_NAV_ITEMS: NavItem[] = [
@@ -58,6 +60,7 @@ export const EMPLOYEE_NAV_ITEMS: NavItem[] = [
   { id: 'activity', label: 'Activity History', icon: Activity },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'chat', label: 'Chat', icon: MessageCircle },
 ];
 
 interface AppShellProps {
@@ -92,6 +95,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [chatUnreadCount, setChatUnreadCount] = useState(0);
 
   const navItems = isAdmin ? ADMIN_NAV_ITEMS : EMPLOYEE_NAV_ITEMS;
   const displayName = user.profile?.full_name || user.email;
@@ -106,9 +110,22 @@ export const AppShell: React.FC<AppShellProps> = ({
     }
   };
 
+  const loadChatUnread = async () => {
+    try {
+      const data = await apiFetch<{ unreadCount: number }>('/api/chat/unread');
+      setChatUnreadCount(data.unreadCount);
+    } catch {
+      // silent — chat may not be initialized yet
+    }
+  };
+
   useEffect(() => {
     void loadNotifications();
-    const timer = setInterval(() => void loadNotifications(), 30_000);
+    void loadChatUnread();
+    const timer = setInterval(() => {
+      void loadNotifications();
+      void loadChatUnread();
+    }, 30_000);
     return () => clearInterval(timer);
   }, []);
 
@@ -156,6 +173,11 @@ export const AppShell: React.FC<AppShellProps> = ({
             {!collapsed && item.id === 'notifications' && unreadCount > 0 && (
               <span className="ml-auto text-xs font-mono-data text-[var(--accent-primary)]">
                 {unreadCount}
+              </span>
+            )}
+            {!collapsed && item.id === 'chat' && chatUnreadCount > 0 && (
+              <span className="ml-auto text-xs font-mono-data text-[var(--accent-primary)]">
+                {chatUnreadCount}
               </span>
             )}
           </button>

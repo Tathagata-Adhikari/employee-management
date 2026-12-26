@@ -1,8 +1,12 @@
 node_modules/
 dist/
 .env
+.env.local
+.env.development
+.env.production
 .env.bak
 .env.tmp
+.env.*
 data/
 uploads/
 backups/
@@ -13,3 +17,7 @@ __pycache__/
 .venv/
 .log/
 .aistudio/
+.DS_Store
+Thumbs.db
+.vscode/
+*.local.json

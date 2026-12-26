@@ -17,6 +17,8 @@ export type CollectionName =
   | 'company_settings'
   | 'password_reset_tokens'
   | 'sessions'
+  | 'chat_messages'
+  | 'chat_rooms'
   | 'schema_version';
 
 export interface BaseRecord {
@@ -255,6 +257,30 @@ export interface SchemaVersionRecord {
   history: Array<{ version: number; applied_at: string; note: string }>;
 }
 
+export interface ChatMessageRecord extends BaseRecord {
+  room_id: string;
+  sender_id: string;
+  sender_name: string;
+  receiver_id: string | null;
+  type: 'text' | 'file' | 'image';
+  body: string;
+  file_name: string | null;
+  file_url: string | null;
+  file_size: number | null;
+  mime_type: string | null;
+  mentions: string[]; // user_ids mentioned in the message body
+  edited_at: string | null;
+  deleted_at: string | null;
+  read_by: string[]; // user_ids who have read the message
+}
+
+export interface ChatRoomRecord extends BaseRecord {
+  name: string;
+  type: 'org' | 'direct';
+  created_by: string;
+  deleted_at: string | null;
+}
+
 export interface CollectionMap {
   users: UserRecord[];
   employee_profiles: EmployeeProfileRecord[];
@@ -274,6 +300,8 @@ export interface CollectionMap {
   company_settings: CompanySettingsRecord[];
   password_reset_tokens: PasswordResetTokenRecord[];
   sessions: SessionRecord[];
+  chat_messages: ChatMessageRecord[];
+  chat_rooms: ChatRoomRecord[];
   schema_version: SchemaVersionRecord;
 }
 

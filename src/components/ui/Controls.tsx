@@ -15,12 +15,13 @@ export const ToastHost: React.FC<{
     >
       {toasts.map((t) => {
         const Icon = t.kind === 'success' ? CheckCircle2 : t.kind === 'error' ? XCircle : Info;
-        const accent =
-          t.kind === 'success'
+        const accent = t.color
+          ? `text-[${t.color}]`
+          : t.kind === 'success'
             ? 'text-[var(--status-success)]'
             : t.kind === 'error'
-            ? 'text-[var(--status-danger)]'
-            : 'text-[var(--accent-primary)]';
+              ? 'text-[var(--status-danger)]'
+              : 'text-[var(--accent-primary)]';
         return (
           <div
             key={t.id}

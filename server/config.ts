@@ -23,6 +23,7 @@ export interface AppConfig {
   trustedHosts: string[];
   defaultTimezone: string;
   maxUploadBytes: number;
+  chatMaxUploadBytes: number;
 }
 
 function resolveDir(envValue: string | undefined, fallbackRelative: string): string {
@@ -70,6 +71,7 @@ export function loadConfig(): AppConfig {
     trustedHosts,
     defaultTimezone: process.env.EMS_COMPANY_TZ || 'UTC',
     maxUploadBytes: 5 * 1024 * 1024, // 5 MB
+    chatMaxUploadBytes: 25 * 1024 * 1024, // 25 MB for chat file sharing
   };
 }
 

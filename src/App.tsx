@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch, setCsrfToken } from './lib/api';
 import type { CompanyInfo, SessionUser, ToastMessage } from './types';
 import { FirstRunSetupView, LoginView } from './components/AuthViews';
@@ -30,6 +30,7 @@ import {
   EmployeeProfileView,
   EmployeeSettingsView,
 } from './components/employee/EmployeeViews';
+import { ChatView } from './components/chat/ChatView';
 
 type BootState = 'loading' | 'setup' | 'login' | 'authenticated';
 
@@ -69,13 +70,16 @@ export default function App() {
     }
   }, [isDark]);
 
-  const notify = useCallback((kind: ToastMessage['kind'], message: string) => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [...prev.slice(-1), { id, kind, message }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
-  }, []);
+  const notify = useCallback(
+    (kind: ToastMessage['kind'], message: string, color?: string) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-1), { id, kind, message, color }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3200);
+    },
+    []
+  );
 
   useEffect(() => {
     let active = true;
@@ -121,6 +125,95 @@ export default function App() {
     setBoot('login');
     notify('info', 'Signed out cleanly.');
   };
+
+  // ---------- Global WebSocket for chat (always connected when authenticated) ----------
+  const wsRef = useRef<WebSocket | null>(null);
+
+  const wsSend = useCallback((payload: object) => {
+    const socket = wsRef.current;
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify(payload));
+    }
+  }, []);
+
+  function getUserColor(id: string): string {
+    const colors = [
+      '#3B82F6', // blue
+      '#EF4444', // red
+      '#10B981', // emerald
+      '#F59E0B', // amber
+      '#8B5CF6', // violet
+      '#EC4899', // pink
+      '#06B6D4', // cyan
+      '#84CC16', // lime
+    ];
+    let hash = 0;
+    for (let i = 0; i < id.length; i++) {
+      hash = id.charCodeAt(i) + ((hash << 5) - hash);
+    }
+    return colors[Math.abs(hash) % colors.length];
+  }
+
+  const handleGlobalWSMessage = useCallback(
+    (data: { type: string; [key: string]: unknown }) => {
+      if (!user) return;
+      if (data.type !== 'message') return;
+      const msg = data.message as {
+        id: string;
+        sender_id: string;
+        sender_name: string;
+        body: string;
+        mentions: string[];
+        created_at: string;
+      };
+      if (!msg.mentions || msg.mentions.length === 0) return;
+
+      const myId = user.id;
+      const mentionedMe = msg.mentions.includes(myId) || msg.mentions.includes('@all');
+      if (!mentionedMe) return;
+
+      // Only show toast if user is NOT in the chat section
+      if (activeSection === 'chat') return;
+
+      const taggerColor = getUserColor(msg.sender_id);
+      notify(
+        'info',
+        `${msg.sender_name} mentioned you${msg.mentions.includes('@all') ? ' (@all)' : ''}`,
+        taggerColor
+      );
+    },
+    [user, activeSection, notify]
+  );
+
+  useEffect(() => {
+    if (!user) return;
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socket = new WebSocket(`${protocol}//${window.location.host}/api/chat/ws`);
+    wsRef.current = socket;
+
+    socket.onopen = () => {
+      console.log('[Chat] Global WS connected');
+    };
+
+    socket.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        handleGlobalWSMessage(data);
+      } catch {
+        // ignore malformed WS messages
+      }
+    };
+
+    socket.onerror = () => socket.close();
+    socket.onclose = () => {
+      wsRef.current = null;
+    };
+
+    return () => {
+      wsRef.current?.close();
+    };
+  }, [user, handleGlobalWSMessage]);
 
   if (boot === 'loading') {
     return (
@@ -202,6 +295,8 @@ export default function App() {
               onCompanyUpdated={(name) => setCompany((c) => ({ ...c, name }))}
             />
           );
+        case 'chat':
+          return <ChatView user={user} onNotify={notify} />;
         default:
           return <AdminOverview isDark={isDark} onNavigate={setActiveSection} />;
       }
@@ -245,6 +340,8 @@ export default function App() {
         return <EmployeeNotificationsView notify={notify} />;
       case 'settings':
         return <EmployeeSettingsView notify={notify} />;
+      case 'chat':
+        return <ChatView user={user} onNotify={notify} />;
       default:
         return (
           <EmployeeOverview

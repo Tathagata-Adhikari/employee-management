@@ -23,6 +23,7 @@ import type {
   ActivityLogRecord,
   AttendanceRecord,
   AttendanceSessionRecord,
+  ChatRoomRecord,
   CompanySettingsRecord,
   EmployeeProfileRecord,
   SessionRecord,
@@ -167,6 +168,7 @@ export function registerAuthAndSetupRoutes(
           'activity_logs',
           'company_settings',
           'sessions',
+          'chat_rooms',
         ],
         (ctx) => {
           const existingUsers = ctx.get('users');
@@ -319,6 +321,17 @@ export function registerAuthAndSetupRoutes(
             deleted_at: null,
           };
           ctx.set('sessions', [...ctx.get('sessions'), newSession]);
+
+          const orgRoom: ChatRoomRecord = {
+            id: crypto.randomUUID(),
+            name: 'Organization',
+            type: 'org',
+            created_by: adminUserId,
+            created_at: nowIso,
+            updated_at: nowIso,
+            deleted_at: null,
+          };
+          ctx.set('chat_rooms', [orgRoom]);
 
           return {
             alreadyInitialized: false as const,

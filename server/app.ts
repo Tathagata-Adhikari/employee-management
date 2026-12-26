@@ -6,6 +6,7 @@ import { createAuthMiddleware } from './middleware.ts';
 import { registerAuthAndSetupRoutes } from './routes/authRoutes.ts';
 import { registerPortalRoutes } from './routes/portalRoutes.ts';
 import { registerAdminRoutes } from './routes/adminRoutes.ts';
+import { registerChatRoutes } from './routes/chatRoutes.ts';
 import { formatWorkDateInTimezone } from './services/attendanceService.ts';
 import crypto from 'crypto';
 
@@ -71,6 +72,7 @@ export function createEmsApp(config: AppConfig): EmsServerContext {
   registerAuthAndSetupRoutes(app, repo, config, requireAuth);
   registerPortalRoutes(app, repo, config, requireAuth);
   registerAdminRoutes(app, repo, backupService, config, requireAuth);
+  registerChatRoutes(app, repo, config, requireAuth);
 
   // Explicit 404 for unknown API paths
   app.use('/api', (_req, res) => {

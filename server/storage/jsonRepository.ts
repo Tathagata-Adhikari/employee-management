@@ -30,6 +30,8 @@ export const ALL_COLLECTIONS: CollectionName[] = [
   'company_settings',
   'password_reset_tokens',
   'sessions',
+  'chat_messages',
+  'chat_rooms',
   'schema_version',
 ];
 
